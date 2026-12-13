@@ -7,8 +7,11 @@ mod delete;
 
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 #[tauri::command]
-fn function_analytics(n: usize, paths: &str) -> Result<Value, String> {
+fn function_analytics(n: u32, paths: &str) -> Result<Value, String> {
     info!("delete count: {}, paths: {:?}", n, paths);
+    if n == 0 {
+        return Err("上書きの回数は1回以上にしてください。".into());
+    }
     let to_filepaths = targets_from_input(paths)?;
 
     info!("delete count: {}, paths: {:?}", n, to_filepaths);
@@ -36,6 +39,10 @@ fn targets_from_input(paths: &str) -> Result<Vec<PathBuf>, String> {
     if targets.is_empty() {
         return Err("対象のファイルがありません。".into());
     }
+    // 画面とのやり取りで元の名前に戻せない。ここで断らないと、途中で異常終了する
+    if let Some(path) = targets.iter().find(|path| path.to_str().is_none()) {
+        return Err(format!("{}: 扱えない文字を含む名前です。", path.display()));
+    }
 
     // 同じファイルを2度処理すると、2度目は必ず失敗として記録される
     targets.sort();
@@ -44,13 +51,16 @@ fn targets_from_input(paths: &str) -> Result<Vec<PathBuf>, String> {
 }
 
 #[tauri::command]
-async fn function_ndelete(n: usize, paths: Vec<PathBuf>) -> Result<Value, String> {
+async fn function_ndelete(n: u32, paths: Vec<PathBuf>) -> Result<Value, String> {
     info!("delete count: {}, paths: {:?}", n, paths);
+    if paths.is_empty() {
+        return Err("対象のファイルがありません。".into());
+    }
     let mut success_paths = HashMap::new();
     let mut error_paths = HashMap::new();
 
     for path in paths.iter() {
-        match delete::ndelete::overwrite_file(n as u32, path) {
+        match delete::ndelete::overwrite_file(n, path) {
             Ok(_) => {
                 success_paths.insert(
                     path,

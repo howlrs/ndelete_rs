@@ -28,3 +28,6 @@ log = "0.4.26"
 dotenv = "0.15.0"
 chrono = "0.4.40"
 dirs = "5.0"
+
+[target.'cfg(windows)'.dependencies]
+winapi-util = "0.1"
