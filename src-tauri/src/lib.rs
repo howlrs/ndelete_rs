@@ -9,25 +9,7 @@ mod delete;
 #[tauri::command]
 fn function_analytics(n: usize, paths: &str) -> Result<Value, String> {
     info!("delete count: {}, paths: {:?}", n, paths);
-    let to_filepaths = {
-        let mut to_filepaths = vec![];
-        for path in paths.split('\n') {
-            // start, endの""を削除
-            let path = path.trim().trim_matches('"');
-
-            let pathbuf = std::path::PathBuf::from(path);
-            // ファイルを検証し、ファイルパスが正当であることを確認する
-            // ファイルパスをチェックし、配列として返す
-            let paths = match delete::ndelete::walk_dir(&pathbuf) {
-                Ok(paths) => paths,
-                Err(e) => {
-                    return Err(e.to_string());
-                }
-            };
-            to_filepaths.extend(paths);
-        }
-        to_filepaths
-    };
+    let to_filepaths = targets_from_input(paths)?;
 
     info!("delete count: {}, paths: {:?}", n, to_filepaths);
     Ok(json!({
@@ -37,6 +19,30 @@ fn function_analytics(n: usize, paths: &str) -> Result<Value, String> {
     }))
 }
 
+/// 改行区切りの入力を、重複のないファイルの一覧にする。1行でも指定できない場所があれば、全体を断る。
+fn targets_from_input(paths: &str) -> Result<Vec<PathBuf>, String> {
+    let mut targets = vec![];
+    for line in paths.lines() {
+        // start, endの""を削除
+        let line = line.trim().trim_matches('"');
+        if line.is_empty() {
+            continue;
+        }
+
+        let found = delete::ndelete::collect_targets(&PathBuf::from(line))
+            .map_err(|e| format!("{line}: {e}"))?;
+        targets.extend(found);
+    }
+    if targets.is_empty() {
+        return Err("対象のファイルがありません。".into());
+    }
+
+    // 同じファイルを2度処理すると、2度目は必ず失敗として記録される
+    targets.sort();
+    targets.dedup();
+    Ok(targets)
+}
+
 #[tauri::command]
 async fn function_ndelete(n: usize, paths: Vec<PathBuf>) -> Result<Value, String> {
     info!("delete count: {}, paths: {:?}", n, paths);
@@ -44,7 +50,7 @@ async fn function_ndelete(n: usize, paths: Vec<PathBuf>) -> Result<Value, String
     let mut error_paths = HashMap::new();
 
     for path in paths.iter() {
-        match delete::ndelete::overwrite_file(n as u32, path.to_path_buf()) {
+        match delete::ndelete::overwrite_file(n as u32, path) {
             Ok(_) => {
                 success_paths.insert(
                     path,
@@ -61,11 +67,10 @@ async fn function_ndelete(n: usize, paths: Vec<PathBuf>) -> Result<Value, String
     }
 
     let result = format_result(&success_paths, &error_paths);
-    let report_path = match save_result_file(&result) {
-        Ok(report_path) => report_path,
-        Err(e) => {
-            return Err(e);
-        }
+    // 記録を保存できなくても、ファイルは削除済み。結果は必ず画面に返す
+    let (report_path, report_error) = match save_result_file(&result) {
+        Ok(report_path) => (report_path.display().to_string(), None),
+        Err(e) => (String::new(), Some(e)),
     };
 
     Ok(json!({
@@ -74,12 +79,14 @@ async fn function_ndelete(n: usize, paths: Vec<PathBuf>) -> Result<Value, String
         "success_paths": success_paths,
         "error_paths": error_paths,
         "report_path": report_path,
+        "report_error": report_error,
     }))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    dotenv::from_filename(".env.local").unwrap();
+    // 開発用のログ設定。配布版にはないので、なくても続ける
+    dotenv::from_filename(".env.local").ok();
     env_logger::Builder::from_env(env_logger::Env::default())
         .parse_env("RUST_LOG")
         .init();
@@ -142,7 +149,7 @@ fn save_result_file(result: &str) -> Result<PathBuf, String> {
     // ドキュメントファイルパスにディレクトリを設ける
     let report_dir = document_dir.join("ndelete_report");
     if !report_dir.exists() {
-        std::fs::create_dir(&report_dir).unwrap();
+        std::fs::create_dir_all(&report_dir).map_err(|e| e.to_string())?;
     }
 
     // ファイル名を生成
@@ -155,5 +162,26 @@ fn save_result_file(result: &str) -> Result<PathBuf, String> {
     match std::fs::write(&file_path, result) {
         Ok(_) => Ok(file_path),
         Err(e) => Err(e.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_input_lines_once_each_and_ignores_blank_lines() {
+        let dir = std::env::temp_dir().join(format!("ndelete_rs_{}_input", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.txt");
+        std::fs::write(&file, b"a").unwrap();
+
+        let input = format!("\n\"{}\"\r\n{}\n\n", dir.display(), file.display());
+        assert_eq!(targets_from_input(&input).unwrap(), vec![file]);
+        assert!(targets_from_input("\n  \n").is_err());
+        // 1行でも断る場所があれば、ほかの行も処理しない
+        assert!(targets_from_input(&format!("{}\nrelative", dir.display())).is_err());
+
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

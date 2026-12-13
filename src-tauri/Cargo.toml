@@ -1,6 +1,6 @@
 [package]
 name = "ndelete_rs"
-version = "0.1.0"
+version = "0.1.1"
 description = "NDelete"
 authors = ["howlrs"]
 edition = "2024"
