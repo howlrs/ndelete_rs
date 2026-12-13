@@ -52,8 +52,8 @@ jobs:
           workspaces: './src-tauri -> target'
 
       - name: install frontend dependencies
-        # If you don't have `beforeBuildCommand` configured you may want to build your frontend here too.
-        run: yarn install # change this to npm or pnpm depending on which one you use.
+        # Keep to package-lock.json. `yarn install` ignored it and pulled versions that no longer match Cargo.lock.
+        run: npm ci
 
       - uses: tauri-apps/tauri-action@v0
         env:

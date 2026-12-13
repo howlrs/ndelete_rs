@@ -32,7 +32,10 @@ jobs:
         with:
           workspaces: './src-tauri -> target'
 
-      - run: npm install
+      - run: npm ci
       - run: npm run build
       - run: cargo test
         working-directory: src-tauri
+
+      # Same build as a release, without the installers. Catches mismatched Tauri versions before release.
+      - run: npx tauri build --no-bundle
