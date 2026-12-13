@@ -25,7 +25,15 @@ export const DeleteContents = () => {
     const [deletedErrorPaths, setDeletedErrorPaths] = useState<Value[]>([]);
     const [reportPath, setReportPath] = useState("");
 
+    // 解析の一覧は、そのときの入力と回数にだけ対応する。どちらかが変わったら消し、前の対象を削除できないようにする
+    const clearAnalysis = () => {
+        setResult("");
+        setResultN(0);
+        setResultPaths([]);
+    };
+
     const funcAnalytics = async () => {
+        clearAnalysis();
         setLoading(true);
         try {
             const res: any = await invoke("function_analytics", { n: targetN, paths: targetPaths });
@@ -38,7 +46,7 @@ export const DeleteContents = () => {
             message.success("解析が完了しました。");
         } catch (e) {
             console.error(e);
-            message.error("処理中にエラーが発生しました。");
+            message.error(`処理中にエラーが発生しました。${e}`, 10);
         } finally {
             setLoading(false);
         }
@@ -59,10 +67,19 @@ export const DeleteContents = () => {
             const errorPathsArray = Object.entries(res.error_paths).map(([key, value]) => ({ key: key, value: value } as Value));
             setDeletedErrorPaths(errorPathsArray);
             setReportPath(res.report_path as string);
-            message.success("削除処理が完了しました。");
+            // 削除した一覧をもう一度実行できないようにする
+            clearAnalysis();
+            if (errorPathsArray.length > 0) {
+                message.warning(`${errorPathsArray.length}件を削除できませんでした。結果を確認してください。`, 10);
+            } else {
+                message.success("削除処理が完了しました。");
+            }
+            if (res.report_error) {
+                message.warning(`記録を保存できませんでした。${res.report_error}`, 10);
+            }
         } catch (e) {
             console.error(e);
-            message.error("処理中にエラーが発生しました。");
+            message.error(`処理中にエラーが発生しました。${e}`, 10);
         } finally {
             setLoading(false);
         }
@@ -102,9 +119,11 @@ export const DeleteContents = () => {
                 <p>「解析」ボタンをクリックすると、対象ファイルの内容が表示されます。</p>
                 <p>内容を確認し、問題がなければ「削除実行」ボタンをクリックしてください。</p>
                 <h2>解析について</h2>
-                <p>解析では、対象ファイルに乱数データを使って複数回上書き処理を行い、その後ファイルを削除します。これにより、データの追跡や復元が不可能となります。</p>
-                <p>指定したパスがディレクトリの場合、そのディレクトリ内のファイルが対象となります。ただし、ディレクトリ自体は削除されません。</p>
+                <p>解析では、対象になるファイルの一覧を表示します。この段階では、ファイルを変更しません。</p>
+                <p>指定したパスがディレクトリの場合、そのディレクトリ内のファイルが対象となります。ただし、ディレクトリ自体は削除されません。リンクの先にあるファイルは対象になりません。ほかの場所からも同じ中身が使われているファイル（ハードリンク）は、変更せずに失敗として記録します。</p>
+                <p>ドライブ全体、ホームディレクトリそのもの、システムの場所は指定できません。</p>
                 <h2>削除処理について</h2>
+                <p>対象のファイルを乱数で複数回上書きしてから削除します。元に戻せないので、一覧をよく確かめてください。SSD やバックアップがある環境では、上書きしてもデータの一部が残ることがあります。</p>
                 <p>削除処理完了後、各ファイルの処理結果が表示されます。削除に失敗した場合は、権限やファイルの状態を確認の上、再度実行してください。</p>
                 <h2>リザルトファイルについて</h2>
                 <p>削除処理の結果はリザルトファイルとして出力されます。</p>
@@ -120,6 +139,7 @@ export const DeleteContents = () => {
                 <TextArea rows={15} onChange={
                     (e) => {
                         setTargetPaths(e.target.value);
+                        clearAnalysis();
                     }
                 } />
 
@@ -132,6 +152,7 @@ export const DeleteContents = () => {
                             <InputNumber defaultValue={targetN} onChange={
                                 (e) => {
                                     setTargetN(e as number);
+                                    clearAnalysis();
                                 }
                             } min={3} max={32} />
                         </Col>
@@ -166,7 +187,7 @@ export const DeleteContents = () => {
                             </Row>
                             <Row>
                                 <Col span={24}>
-                                    <Button type="primary" danger onClick={funcDelete}>
+                                    <Button type="primary" danger disabled={resultPaths.length === 0} onClick={funcDelete}>
                                         削除実行
                                     </Button>
                                 </Col>
