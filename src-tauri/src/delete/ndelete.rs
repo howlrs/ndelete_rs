@@ -3,7 +3,7 @@ use rand::TryRngCore;
 use rand::rngs::OsRng;
 use std::fs::OpenOptions;
 use std::io::{Seek, SeekFrom, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 const WHOLE_DRIVE: &str = "ドライブやルートの全体は指定できません。";
 
@@ -91,6 +91,10 @@ fn link_count(path: &Path) -> Result<u64, std::io::Error> {
 pub fn collect_targets(path: &Path) -> Result<Vec<PathBuf>, String> {
     if path.is_relative() {
         return Err("絶対パスで指定してください。".into());
+    }
+    // 見た目と違う場所を指すので、確認の対象を取り違えやすい
+    if path.components().any(|part| part == Component::ParentDir) {
+        return Err("`..` を含まないパスで指定してください。".into());
     }
     // 末尾の区切りや `.` を除く。残っていると、リンクではなくリンク先の情報が返る
     let path = &path.components().collect::<PathBuf>();
@@ -327,12 +331,7 @@ mod tests {
         for path in [&root, &home, &home.parent().unwrap().to_path_buf()] {
             assert!(collect_targets(path).is_err(), "{path:?} must be refused");
         }
-        // `..` を重ねてルートに戻る書き方も断る
-        let mut climbing = sandbox.0.clone();
-        for _ in sandbox.0.ancestors().skip(1) {
-            climbing.push("..");
-        }
-        assert!(collect_targets(&climbing).is_err(), "{climbing:?} must be refused");
+        assert!(collect_targets(&sandbox.0.join("..")).is_err());
 
         for dir in system_dirs().iter().filter(|dir| dir.is_dir()) {
             assert!(collect_targets(dir).is_err(), "{dir:?} must be refused");
